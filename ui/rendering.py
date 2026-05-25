@@ -5,9 +5,12 @@ from dataclasses import dataclass
 import pygame
 
 from components.ammo import Ammo
+from components.bleeding import Bleeding
+from components.burning import Burning
 from components.appearance import Appearance
 from components.equipment import EQUIPMENT_SLOTS, Equipment
 from components.equippable import Equippable
+from components.explosive_barrel import ExplosiveBarrel
 from components.inventory import Inventory
 from components.item import Item
 from components.spellbook import Spell, SpellBook
@@ -25,9 +28,12 @@ from world.world import World
 TILE_SIZE = 24
 MAP_WIDTH = 40
 MAP_HEIGHT = 25
+RIGHT_PANEL_WIDTH = 320
 PANEL_HEIGHT = 4
-SCREEN_WIDTH = MAP_WIDTH * TILE_SIZE
-SCREEN_HEIGHT = (MAP_HEIGHT + PANEL_HEIGHT) * TILE_SIZE
+MAP_PIXEL_WIDTH = MAP_WIDTH * TILE_SIZE
+MAP_PIXEL_HEIGHT = MAP_HEIGHT * TILE_SIZE
+SCREEN_WIDTH = MAP_PIXEL_WIDTH + RIGHT_PANEL_WIDTH
+SCREEN_HEIGHT = MAP_PIXEL_HEIGHT + PANEL_HEIGHT * TILE_SIZE
 DEFAULT_ZOOM = 2
 MIN_ZOOM = 1
 MAX_ZOOM = 4
@@ -64,9 +70,124 @@ def _display_name(entity: Entity) -> str:
     return name.value if name else "something"
 
 
+def _display_glyph(entity: Entity) -> tuple[str, tuple[int, int, int]]:
+    appearance = entity.get(Appearance)
+    if appearance is not None:
+        return appearance.glyph, appearance.color
+    return "?", MUTED_TEXT
+
+
+def _entity_kind(entity: Entity) -> str:
+    if entity.has(ExplosiveBarrel):
+        return "barrel"
+    if entity.has(Hostile):
+        return "enemy"
+    if entity.has(Item):
+        return "item"
+    return "thing"
+
+
+def _entity_location_label(entity: Entity, origin_x: int, origin_y: int) -> str:
+    if entity.x == origin_x and entity.y == origin_y:
+        return "here"
+
+    distance = abs(entity.x - origin_x) + abs(entity.y - origin_y)
+    return f"{distance} away"
+
+
+def _entity_status_label(entity: Entity) -> str:
+    parts: list[str] = []
+    bleeding = entity.get(Bleeding)
+    if bleeding is not None:
+        parts.append(f"bleed {bleeding.stacks}x/{bleeding.turns_remaining}t")
+    burning = entity.get(Burning)
+    if burning is not None:
+        parts.append(f"burn {burning.damage_per_turn}/{burning.turns_remaining}t")
+    return f" [{' ; '.join(parts)}]" if parts else ""
+
+
+def _look_entities(world: World, origin_x: int, origin_y: int, radius: int = 6) -> list[Entity]:
+    entities: list[Entity] = []
+    for entity in world.entities:
+        if world.player is entity:
+            continue
+        if abs(entity.x - origin_x) + abs(entity.y - origin_y) > radius:
+            continue
+        entities.append(entity)
+
+    entities.sort(key=lambda entity: (abs(entity.x - origin_x) + abs(entity.y - origin_y), _display_name(entity)))
+    return entities
+
+
 def _render_list_line(font: pygame.font.Font, text: str, active: bool) -> pygame.Surface:
     color = TEXT_COLOR if active else MUTED_TEXT
     return font.render(text, True, color)
+
+
+def _draw_side_panel(screen: pygame.Surface, small_font: pygame.font.Font, world: World, payload: ScreenRenderPayload) -> None:
+    panel_left = MAP_PIXEL_WIDTH
+    panel_top = 0
+    panel_rect = pygame.Rect(panel_left, panel_top, RIGHT_PANEL_WIDTH, MAP_PIXEL_HEIGHT)
+    pygame.draw.rect(screen, (12, 14, 19), panel_rect)
+    pygame.draw.line(screen, (60, 64, 77), (panel_left, 0), (panel_left, MAP_PIXEL_HEIGHT), 2)
+
+    player = world.player
+    origin_x = payload.look_x if payload.look_mode else (player.x if player else 0)
+    origin_y = payload.look_y if payload.look_mode else (player.y if player else 0)
+
+    header = small_font.render("Look" if payload.look_mode else "Nearby", True, TEXT_COLOR)
+    screen.blit(header, (panel_left + 12, 12))
+
+    focus_label = small_font.render(f"At {origin_x},{origin_y}", True, MUTED_TEXT)
+    screen.blit(focus_label, (panel_left + 12, 34))
+
+    lines: list[tuple[str, str | None, tuple[int, int, int] | None, bool]] = []
+    here_items = [entity for entity in world.entities_at(origin_x, origin_y) if entity.has(Item)]
+    here_enemies = [entity for entity in world.entities_at(origin_x, origin_y) if entity.has(Hostile)]
+
+    lines.append(("Here:", None, None, True))
+    if here_items or here_enemies:
+        for entity in here_items + here_enemies:
+            if entity is player:
+                continue
+            label = f"{_entity_kind(entity)} {_display_name(entity)}"
+            if entity.has(Item):
+                label = entity_label(entity)
+            lines.append((f"- {label}{_entity_status_label(entity)}", None, None, False))
+    else:
+        lines.append(("- nothing", None, None, False))
+
+    lines.append(("Nearby:", None, None, True))
+    nearby = _look_entities(world, origin_x, origin_y)
+    if nearby:
+        for entity in nearby[:10]:
+            if entity is player:
+                continue
+            label = entity_label(entity) if entity.has(Item) else _display_name(entity)
+            kind = _entity_kind(entity)
+            location = _entity_location_label(entity, origin_x, origin_y)
+            if entity.has(Item):
+                glyph, color = _display_glyph(entity)
+                lines.append((f"{kind} {label} ({location}){_entity_status_label(entity)}", glyph, color, False))
+            else:
+                lines.append((f"- {kind} {label} ({location}){_entity_status_label(entity)}", None, None, False))
+    else:
+        lines.append(("- nothing nearby", None, None, False))
+
+    y = 64
+    for text, glyph, color, active in lines:
+        if glyph is not None and color is not None:
+            glyph_surface = small_font.render(glyph, True, color)
+            screen.blit(glyph_surface, (panel_left + 12, y))
+            surface = _render_list_line(small_font, text, active)
+            screen.blit(surface, (panel_left + 32, y))
+        else:
+            surface = _render_list_line(small_font, text, active)
+            screen.blit(surface, (panel_left + 12, y))
+        y += 22
+
+    hint = small_font.render("L or Esc closes look", True, MUTED_TEXT)
+    screen.blit(hint, (panel_left + 12, MAP_PIXEL_HEIGHT - 28))
 
 
 def _choose_font() -> str | None:
@@ -148,24 +269,23 @@ def draw_target_highlight(screen: pygame.Surface, font: pygame.font.Font, entity
     screen.blit(surface, rect)
 
 
-def draw_target_line(screen: pygame.Surface, world: World, target_entity: Entity) -> None:
+def draw_target_path(screen: pygame.Surface, world: World, target_x: int, target_y: int) -> None:
     player = world.player
     if player is None:
         return
 
-    path = trace_line((player.x, player.y), (target_entity.x, target_entity.y))
+    path = trace_line((player.x, player.y), (target_x, target_y))
     if len(path) < 2:
         return
 
-    start_x, start_y = path[0]
-    end_x, end_y = path[-1]
-    start = (start_x * TILE_SIZE + TILE_SIZE // 2, start_y * TILE_SIZE + TILE_SIZE // 2)
-    end = (end_x * TILE_SIZE + TILE_SIZE // 2, end_y * TILE_SIZE + TILE_SIZE // 2)
-    pygame.draw.line(screen, (255, 220, 120), start, end, 2)
+    for x, y in path[1:]:
+        rect = pygame.Rect(x * TILE_SIZE + 7, y * TILE_SIZE + 7, TILE_SIZE - 14, TILE_SIZE - 14)
+        pygame.draw.rect(screen, (255, 220, 120, 90), rect, border_radius=3)
+        pygame.draw.rect(screen, (255, 220, 120), rect, width=1, border_radius=3)
 
 
 def draw_pickup_menu(screen: pygame.Surface, small_font: pygame.font.Font, items: list[Entity], selected_index: int, panel_top: int) -> None:
-    overlay = pygame.Surface((SCREEN_WIDTH - 24, 170), pygame.SRCALPHA)
+    overlay = pygame.Surface((MAP_PIXEL_WIDTH - 24, 170), pygame.SRCALPHA)
     overlay.fill((10, 12, 18, 220))
     title = small_font.render("Pick Up", True, TEXT_COLOR)
     overlay.blit(title, (12, 10))
@@ -193,7 +313,7 @@ def draw_equipment_menu(
     focus_slots: bool,
     panel_top: int,
 ) -> None:
-    overlay = pygame.Surface((SCREEN_WIDTH - 24, 240), pygame.SRCALPHA)
+    overlay = pygame.Surface((MAP_PIXEL_WIDTH - 24, 240), pygame.SRCALPHA)
     overlay.fill((10, 12, 18, 220))
     title = small_font.render("Equipment", True, TEXT_COLOR)
     overlay.blit(title, (12, 10))
@@ -234,7 +354,7 @@ def _inventory_items(player: Entity) -> list[Entity]:
 
 
 def draw_spell_menu(screen: pygame.Surface, small_font: pygame.font.Font, player: Entity, world: World, panel_top: int) -> None:
-    overlay = pygame.Surface((SCREEN_WIDTH - 24, 260), pygame.SRCALPHA)
+    overlay = pygame.Surface((MAP_PIXEL_WIDTH - 24, 260), pygame.SRCALPHA)
     overlay.fill((10, 12, 18, 220))
     title = small_font.render("Ranged", True, TEXT_COLOR)
     overlay.blit(title, (12, 10))
@@ -284,6 +404,10 @@ def render_world(
 ) -> None:
     screen.fill(PANEL_COLOR)
 
+    right_panel = pygame.Rect(MAP_PIXEL_WIDTH, 0, RIGHT_PANEL_WIDTH, MAP_PIXEL_HEIGHT)
+    pygame.draw.rect(screen, (12, 14, 19), right_panel)
+    pygame.draw.line(screen, (60, 64, 77), (MAP_PIXEL_WIDTH, 0), (MAP_PIXEL_WIDTH, MAP_PIXEL_HEIGHT), 2)
+
     for y in range(world.height):
         for x in range(world.width):
             color = FLOOR_COLOR if world.tiles[y][x] else WALL_COLOR
@@ -292,10 +416,22 @@ def render_world(
     for entity in world.entities:
         draw_entity(screen, font, entity)
 
-    if payload.target_entity is not None:
-        if payload.targeting_mode:
-            draw_target_line(screen, world, payload.target_entity)
-        draw_target_highlight(screen, font, payload.target_entity)
+    if payload.targeting_mode:
+        if payload.target_entity is not None and not payload.target_free_mode:
+            draw_target_path(screen, world, payload.target_x, payload.target_y)
+            draw_target_highlight(screen, font, payload.target_entity)
+        else:
+            draw_target_path(screen, world, payload.target_x, payload.target_y)
+            free_target_surface = font.render("[]", True, (255, 230, 120))
+            free_target_rect = free_target_surface.get_rect()
+            free_target_rect.center = (payload.target_x * TILE_SIZE + TILE_SIZE // 2, payload.target_y * TILE_SIZE + TILE_SIZE // 2)
+            screen.blit(free_target_surface, free_target_rect)
+
+    if payload.look_mode:
+        look_surface = font.render("[]", True, (120, 220, 255))
+        look_rect = look_surface.get_rect()
+        look_rect.center = (payload.look_x * TILE_SIZE + TILE_SIZE // 2, payload.look_y * TILE_SIZE + TILE_SIZE // 2)
+        screen.blit(look_surface, look_rect)
 
     now_ms = pygame.time.get_ticks()
     for animation in animations:
@@ -321,10 +457,16 @@ def render_world(
         hud = "The hero is gone."
 
     if payload.targeting_mode:
-        hud += "  Targeting: arrows/tab select, enter confirm, esc cancel"
+        hud += "  Targeting: lock-on or free tile, tab toggles, enter confirm, esc cancel"
 
     if payload.spell_menu_mode:
         hud += "  Ranged select open"
+
+    if payload.crafting_menu_mode:
+        hud += "  Crafting open"
+
+    if payload.inventory_menu_mode:
+        hud += "  Inventory open"
 
     if player is not None:
         equipment = player.get(Equipment)
@@ -332,12 +474,27 @@ def render_world(
             hud += f"  Mode {equipment.ranged_mode}"
 
     hostiles = sum(1 for entity in world.entities if entity.has(Hostile))
-    footer = f"{hud}   Enemies: {hostiles}   Move: Numpad 1-9, 5/. wait   Quit: Esc"
+    footer = f"{hud}   Enemies: {hostiles}   Move: Numpad 1-9, 5/. wait   Look: l   Craft: c   Inv: i   Quit: Esc"
     hud_surface = small_font.render(footer, True, TEXT_COLOR)
     screen.blit(hud_surface, (12, panel_top + 10))
 
-    message_surface = small_font.render(payload.message or payload.state, True, MUTED_TEXT)
-    screen.blit(message_surface, (12, panel_top + 34))
+    log_lines: list[str] = []
+    if payload.message:
+        log_lines.append(payload.message)
+    elif payload.state:
+        log_lines.append(payload.state)
+
+    for entry in payload.message_log[-3:]:
+        if not log_lines or entry != log_lines[0]:
+            log_lines.append(entry)
+
+    y_offset = panel_top + 34
+    for line in log_lines[:4]:
+        message_surface = small_font.render(line, True, MUTED_TEXT)
+        screen.blit(message_surface, (12, y_offset))
+        y_offset += 18
+
+    _draw_side_panel(screen, small_font, world, payload)
 
     if payload.pickup_menu_mode:
         draw_pickup_menu(screen, small_font, payload.pickup_items, payload.pickup_index, panel_top)

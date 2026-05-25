@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from components.item import Item
 from components.spellbook import Spell as RangedOption
+from actions.result import AnimationEvent
 
 
 def magic_bolt() -> RangedOption:
@@ -70,6 +71,45 @@ def trace_line(start: tuple[int, int], end: tuple[int, int]) -> list[tuple[int, 
             err += dx
             y1 += sy
 
+    return points
+
+
+def radius_animation_events(
+    center_x: int,
+    center_y: int,
+    radius: int,
+    world,
+    center_glyph: str = "*",
+    ring_glyph: str = "~",
+    center_color: tuple[int, int, int] = (255, 255, 255),
+    ring_color: tuple[int, int, int] = (255, 255, 255),
+    duration_ms: int = 240,
+) -> list[AnimationEvent]:
+    events: list[AnimationEvent] = []
+    if radius < 0:
+        return events
+
+    for distance in range(radius + 1):
+        glyph = center_glyph if distance == 0 else ring_glyph
+        color = center_color if distance == 0 else ring_color
+        for x, y in shell_positions(center_x, center_y, distance):
+            if world is not None and not world.in_bounds(x, y):
+                continue
+            events.append(AnimationEvent(x, y, glyph, color, duration_ms))
+
+    return events
+
+
+def shell_positions(center_x: int, center_y: int, radius: int) -> list[tuple[int, int]]:
+    if radius == 0:
+        return [(center_x, center_y)]
+
+    points: list[tuple[int, int]] = []
+    for dx in range(-radius, radius + 1):
+        for dy in range(-radius, radius + 1):
+            if max(abs(dx), abs(dy)) != radius:
+                continue
+            points.append((center_x + dx, center_y + dy))
     return points
 
 

@@ -2,6 +2,7 @@ from actions.action import Action
 from actions.result import ActionResult
 from components.ammo import Ammo
 from components.inventory import Inventory
+from components.material import Material
 from components.name import Name
 from components.item import Item
 from entities.entity import Entity
@@ -30,6 +31,15 @@ class PickupItem(Action):
                     existing_ammo.quantity += ammo.quantity
                     world.remove(self.item)
                     return ActionResult(delay_ms=0, message=f"Picked up {item_name} x{ammo.quantity}.")
+
+        material = self.item.get(Material)
+        if material is not None:
+            for inventory_item in inventory.items:
+                existing_material = inventory_item.get(Material)
+                if existing_material is not None and existing_material.kind == material.kind:
+                    existing_material.quantity += material.quantity
+                    world.remove(self.item)
+                    return ActionResult(delay_ms=0, message=f"Picked up {item_name} x{material.quantity}.")
 
         world.remove(self.item)
         inventory.items.append(self.item)

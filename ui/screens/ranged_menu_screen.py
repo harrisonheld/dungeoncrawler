@@ -1,27 +1,31 @@
 from __future__ import annotations
 
+import pygame
+
 from actions.select_fireable import SelectFireable
-from ui.screens.base import Screen, ScreenFlags
+from ui.screens.base import WorldScreen, ScreenFlags
 
 
-class RangedMenuScreen(Screen):
+class RangedMenuScreen(WorldScreen):
     def flags(self) -> ScreenFlags:
         return ScreenFlags(spell_menu_mode=True)
 
-    def handle_intent(self, session, manager, intent) -> None:
-        if intent is None:
+    def handle_events(self, session, manager, events) -> None:
+        player = session.world.player
+        if player is None:
             return
 
-        if intent.target_cancel or intent.target_confirm or intent.open_spell_menu:
-            from ui.screens.explore_screen import ExploreScreen
+        for event in events:
+            if event.type != pygame.KEYDOWN:
+                continue
 
-            session.message = "Selection closed."
-            manager.switch(session, ExploreScreen())
-            return
+            if event.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_SPACE, pygame.K_z):
+                from ui.screens.explore_screen import ExploreScreen
 
-        if intent.cycle_spell or intent.target_next or intent.target_prev:
-            player = session.world.player
-            if player is None:
-                return
-            step = -1 if intent.target_prev else 1
-            session.queue_action(SelectFireable(player, step))
+                session.message = "Selection closed."
+                manager.switch(session, ExploreScreen())
+                continue
+
+            if event.key in (pygame.K_UP, pygame.K_KP8, pygame.K_DOWN, pygame.K_KP2, pygame.K_TAB):
+                step = -1 if event.key in (pygame.K_UP, pygame.K_KP8) else 1
+                session.queue_action(SelectFireable(player, step))

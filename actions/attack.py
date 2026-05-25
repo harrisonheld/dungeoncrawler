@@ -4,6 +4,9 @@ from actions.result import ActionResult, AnimationEvent
 from actions.die import Die
 from entities.entity import Entity
 from components.health import Health
+from components.bleeding import Bleeding
+from components.equipment import Equipment
+from components.equippable import Equippable
 from components.stats import Stats
 from components.name import Name
 from components.channeling import Channeling
@@ -51,6 +54,18 @@ class Attack(Action):
 
         if self.t.get(Channeling) is not None:
             result.follow_up_actions.append(CancelChannel(self.t, "Your channel is interrupted."))
+
+        equipment = self.a.get(Equipment)
+        weapon = equipment.slots.get("mainhand") if equipment is not None else None
+        weapon_component = weapon.get(Equippable) if weapon is not None else None
+        if weapon_component is not None and weapon_component.bleed_turns > 0 and weapon_component.bleed_stacks > 0:
+            bleeding = self.t.get(Bleeding)
+            if bleeding is None:
+                self.t.add(Bleeding(weapon_component.bleed_turns, weapon_component.bleed_stacks, weapon_component.bleed_damage_per_stack))
+            else:
+                bleeding.turns_remaining = max(bleeding.turns_remaining, weapon_component.bleed_turns)
+                bleeding.stacks += weapon_component.bleed_stacks
+                bleeding.damage_per_stack = max(bleeding.damage_per_stack, weapon_component.bleed_damage_per_stack)
 
         if hp.hp <= 0:
             result.follow_up_actions.append(Die(self.t))

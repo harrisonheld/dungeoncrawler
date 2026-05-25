@@ -1,4 +1,3 @@
-from ui.input import PlayerIntent, collect_player_intent
 from ui.rendering import (
     ActiveAnimation,
     PLAYER_COLOR,

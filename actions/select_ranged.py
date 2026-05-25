@@ -3,7 +3,7 @@ from actions.result import ActionResult
 from components.equipment import Equipment
 from components.spellbook import SpellBook
 from entities.entity import Entity
-from ui.selection import cycle_index
+from world.items import fireable_options_for_player
 from world.world import World
 
 
@@ -16,14 +16,25 @@ class SelectRanged(Action):
         if self.e not in world.entities:
             return ActionResult()
 
-        spellbook = self.e.get(SpellBook)
-        if spellbook is None or not spellbook.spells:
+        equipment = self.e.get(Equipment)
+        if equipment is None:
             return ActionResult(delay_ms=0, message="No ranged option available.")
 
-        spellbook.selected_index = cycle_index(spellbook.selected_index, self.step, len(spellbook.spells))
-        equipment = self.e.get(Equipment)
-        if equipment is not None:
+        options = fireable_options_for_player(world, self.e)
+        if not options:
+            return ActionResult(delay_ms=0, message="No ranged option available.")
+
+        equipment.ranged_selection_index = (equipment.ranged_selection_index + self.step) % len(options)
+        option = options[equipment.ranged_selection_index]
+        if option.kind == "spell":
+            spellbook = self.e.get(SpellBook)
+            if spellbook is not None and option.spell_index is not None:
+                spellbook.selected_index = option.spell_index
             equipment.ranged_mode = "spell"
-        selected = spellbook.current()
-        label = f"Selected {selected.name}." if selected else "No ranged option available."
+        elif option.kind == "ammo":
+            equipment.ranged_mode = "ammo"
+        elif option.kind == "thrown":
+            equipment.ranged_mode = "weapon"
+
+        label = f"Selected {option.name}."
         return ActionResult(delay_ms=0, message=label)

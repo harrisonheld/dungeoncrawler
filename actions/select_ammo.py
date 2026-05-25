@@ -1,10 +1,11 @@
 from actions.action import Action
 from actions.result import ActionResult
+from components.ammo import Ammo
 from components.equipment import Equipment
 from components.name import Name
 from entities.entity import Entity
 from ui.selection import cycle_index
-from world.items import all_ammo_items_for_player, ammo_is_usable, equipped_thrown_item
+from world.items import all_ammo_items_for_player, ammo_is_usable
 from world.world import World
 
 
@@ -32,7 +33,8 @@ class SelectAmmo(Action):
         next_position = cycle_index(current_position, self.step, len(usable_indices))
         equipment.selected_ammo_index = usable_indices[next_position]
         selected = all_ammo[equipment.selected_ammo_index]
-        equipment.ranged_mode = "weapon" if equipped_thrown_item(self.e) is selected else "ammo"
+        ammo = selected.get(Ammo)
+        equipment.ranged_mode = "weapon" if ammo is not None and ammo.cast_style == "thrown" else "ammo"
         selected_name_component = selected.get(Name)
         selected_name = selected_name_component.value if selected_name_component is not None else "ammo"
         return ActionResult(delay_ms=0, message=f"Selected {selected_name}.")

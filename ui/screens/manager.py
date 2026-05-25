@@ -11,8 +11,14 @@ class ScreenManager:
         self.current = screen
         self.current.on_enter(session, self)
 
-    def handle_intent(self, session, intent) -> None:
-        self.current.handle_intent(session, self, intent)
+    def handle_events(self, session, events) -> None:
+        self.current.handle_events(session, self, events)
+
+    def refresh(self, session) -> None:
+        self.current.refresh(session)
+
+    def render(self, session, screen, font, small_font, animations, projectiles) -> None:
+        self.current.render(session, self, screen, font, small_font, animations, projectiles)
 
     def flags(self) -> ScreenFlags:
         return self.current.flags()

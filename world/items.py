@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from components.ammo import Ammo
+from components.material import Material
 from components.equippable import Equippable
 from components.equipment import Equipment
 from components.spellbook import SpellBook
@@ -34,6 +35,10 @@ def entity_label(entity: Entity) -> str:
     ammo = entity.get(Ammo)
     if ammo is not None:
         label += f" x{ammo.quantity}"
+
+    material = entity.get(Material)
+    if material is not None:
+        label += f" x{material.quantity}"
 
     return label
 

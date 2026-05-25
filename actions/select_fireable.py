@@ -20,8 +20,7 @@ class SelectFireable(Action):
             return ActionResult()
 
         equipment = self.e.get(Equipment)
-        spellbook = self.e.get(SpellBook)
-        if equipment is None or spellbook is None:
+        if equipment is None:
             return ActionResult(delay_ms=0, message="No ranged option available.")
 
         options = fireable_options_for_player(world, self.e)
@@ -31,7 +30,8 @@ class SelectFireable(Action):
         equipment.ranged_selection_index = cycle_index(equipment.ranged_selection_index, self.step, len(options))
         option = options[equipment.ranged_selection_index]
 
-        if option.kind == "spell" and option.spell_index is not None:
+        spellbook = self.e.get(SpellBook)
+        if option.kind == "spell" and option.spell_index is not None and spellbook is not None:
             spellbook.selected_index = option.spell_index
             equipment.ranged_mode = "spell"
         elif option.kind == "ammo" and option.item is not None:
